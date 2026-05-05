@@ -27,10 +27,12 @@ use OCA\Talk\Recording\BackendNotifier;
 use OCA\Talk\Room;
 use OCA\Talk\Service\ParticipantService;
 use OCA\Talk\Service\RecordingService;
+use OCA\Talk\Service\RecordingTranscriptFormatter;
 use OCA\Talk\Service\RoomService;
 use OCP\AppFramework\Services\IAppConfig;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\Files\IMimeTypeDetector;
+use OCP\Files\IAppData;
 use OCP\Files\IRootFolder;
 use OCP\IConfig;
 use OCP\IUserManager;
@@ -61,6 +63,8 @@ class RecordingServiceTest extends TestCase {
 	protected ITaskProcessingManager&MockObject $taskProcessingManager;
 	protected IFactory&MockObject $l10nFactory;
 	protected IUserManager&MockObject $userManager;
+	protected RecordingTranscriptFormatter&MockObject $recordingTranscriptFormatter;
+	protected IAppData&MockObject $appData;
 	protected RecordingService $recordingService;
 
 	public function setUp(): void {
@@ -83,6 +87,8 @@ class RecordingServiceTest extends TestCase {
 		$this->taskProcessingManager = $this->createMock(ITaskProcessingManager::class);
 		$this->l10nFactory = $this->createMock(IFactory::class);
 		$this->userManager = $this->createMock(IUserManager::class);
+		$this->recordingTranscriptFormatter = $this->createMock(RecordingTranscriptFormatter::class);
+		$this->appData = $this->createMock(IAppData::class);
 
 		$this->recordingService = new RecordingService(
 			$this->mimeTypeDetector,
@@ -102,6 +108,8 @@ class RecordingServiceTest extends TestCase {
 			$this->taskProcessingManager,
 			$this->l10nFactory,
 			$this->userManager,
+			$this->recordingTranscriptFormatter,
+			$this->appData,
 		);
 	}
 

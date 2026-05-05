@@ -410,7 +410,8 @@ class RecordingController extends AEnvironmentAwareOCSController {
 
 		try {
 			$file = $this->request->getUploadedFile('file');
-			$this->recordingService->store($this->getRoom(), $owner, $file);
+			$speakerTimeline = $this->request->getUploadedFile('speakerTimeline');
+			$this->recordingService->store($this->getRoom(), $owner, $file, $speakerTimeline);
 		} catch (InvalidArgumentException $e) {
 			return new DataResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
 		}

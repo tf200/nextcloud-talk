@@ -24,6 +24,7 @@ use OCP\AppFramework\Services\IAppConfig;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\Files\File;
 use OCP\Files\Folder;
+use OCP\Files\IAppData;
 use OCP\Files\IMimeTypeDetector;
 use OCP\Files\IRootFolder;
 use OCP\Files\NotFoundException;
@@ -46,6 +47,7 @@ class RecordingService {
 	public const CONSENT_REQUIRED_YES = 1;
 	public const CONSENT_REQUIRED_OPTIONAL = 2;
 	private const EDITABLE_RECORDING_FILE_MAX_SIZE = 2097152;
+	private const SPEAKER_TIMELINE_APPDATA_FOLDER = 'recording-speakers';
 
 	public const APPCONFIG_PREFIX = 'recording/';
 
@@ -83,6 +85,8 @@ class RecordingService {
 		protected ITaskProcessingManager $taskProcessingManager,
 		protected IFactory $l10nFactory,
 		protected IUserManager $userManager,
+		protected RecordingTranscriptFormatter $recordingTranscriptFormatter,
+		protected IAppData $appData,
 	) {
 	}
 
@@ -126,7 +130,7 @@ class RecordingService {
 		}
 	}
 
-	public function store(Room $room, string $owner, array $file): void {
+	public function store(Room $room, string $owner, array $file, ?array $speakerTimelineFile = null): void {
 		$this->appConfig->deleteAppValue(self::APPCONFIG_PREFIX . $room->getToken());
 		try {
 			$participant = $this->participantService->getParticipant($room, $owner);
@@ -144,6 +148,7 @@ class RecordingService {
 		try {
 			$recordingFolder = $this->getRecordingFolder($owner, $room->getToken());
 			$fileNode = $recordingFolder->newFile($fileName, $resource);
+			$this->storeSpeakerTimeline($fileNode->getId(), $speakerTimelineFile);
 			$this->notifyStoredRecording($room, $participant, $fileNode);
 		} catch (NoUserException $e) {
 			throw new InvalidArgumentException('owner_invalid');
@@ -166,7 +171,10 @@ class RecordingService {
 
 		$task = new Task(
 			AudioToText::ID,
-			['input' => $fileNode->getId()],
+			[
+				'input' => $fileNode->getId(),
+				'output_format' => 'segments_json',
+			],
 			Application::APP_ID,
 			$owner,
 			'call/transcription/' . $room->getToken(),
@@ -178,6 +186,64 @@ class RecordingService {
 		} catch (Exception $e) {
 			$this->logger->error('An error occurred while trying to transcribe the call recording', ['exception' => $e]);
 		}
+	}
+
+	private function storeSpeakerTimeline(int $recordingFileId, ?array $speakerTimelineFile): void {
+		if ($speakerTimelineFile === null || ($speakerTimelineFile['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
+			return;
+		}
+
+		if (($speakerTimelineFile['error'] ?? UPLOAD_ERR_OK) !== UPLOAD_ERR_OK || !isset($speakerTimelineFile['tmp_name'])) {
+			$this->logger->warning('Skipping speaker timeline for call recording as upload failed');
+			return;
+		}
+
+		$content = file_get_contents($speakerTimelineFile['tmp_name']);
+		if ($content === false) {
+			$this->logger->warning('Skipping speaker timeline for call recording as it could not be read');
+			return;
+		}
+
+		$timeline = json_decode($content, true);
+		if (!is_array($timeline) || ($timeline['version'] ?? null) !== 1 || !isset($timeline['segments']) || !is_array($timeline['segments'])) {
+			$this->logger->warning('Skipping speaker timeline for call recording as JSON schema is invalid');
+			return;
+		}
+
+		try {
+			try {
+				$folder = $this->appData->getFolder(self::SPEAKER_TIMELINE_APPDATA_FOLDER);
+			} catch (NotFoundException) {
+				$folder = $this->appData->newFolder(self::SPEAKER_TIMELINE_APPDATA_FOLDER);
+			}
+
+			$fileName = $recordingFileId . '.json';
+			try {
+				$file = $folder->getFile($fileName);
+				$file->putContent($content);
+			} catch (NotFoundException) {
+				$folder->newFile($fileName, $content);
+			}
+		} catch (\Throwable $e) {
+			$this->logger->warning('Could not store speaker timeline for call recording', ['exception' => $e]);
+		}
+	}
+
+	/**
+	 * @return array<string, mixed>|null
+	 */
+	private function getSpeakerTimeline(int $recordingFileId): ?array {
+		try {
+			$content = $this->appData
+				->getFolder(self::SPEAKER_TIMELINE_APPDATA_FOLDER)
+				->getFile($recordingFileId . '.json')
+				->getContent();
+		} catch (\Throwable) {
+			return null;
+		}
+
+		$timeline = json_decode($content, true);
+		return is_array($timeline) ? $timeline : null;
 	}
 
 	/**
@@ -213,6 +279,7 @@ class RecordingService {
 
 		$shouldTranscribe = $this->serverConfig->getAppValue('spreed', 'call_recording_transcription', 'no') === 'yes';
 		$shouldSummarize = $this->serverConfig->getAppValue('spreed', 'call_recording_summary', 'yes') === 'yes';
+		$output = $this->recordingTranscriptFormatter->format($output, $this->getSpeakerTimeline($recordingFileId));
 
 		if ($aiTask === 'transcript') {
 			$transcriptFileName = pathinfo($recording->getName(), PATHINFO_FILENAME) . '.md';

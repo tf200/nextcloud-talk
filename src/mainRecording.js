@@ -5,12 +5,14 @@
  */
 
 import { getCSPNonce } from '@nextcloud/auth'
+import { t } from '@nextcloud/l10n'
 import { generateFilePath } from '@nextcloud/router'
 import { createApp, reactive } from 'vue'
 import RecordingApp from './RecordingApp.vue'
 import { createTalkRouter } from './router/router.ts'
 import store from './store/index.js'
 import pinia from './stores/pinia.ts'
+import { useTokenStore } from './stores/token.ts'
 import { NextcloudGlobalsVuePlugin } from './utils/NextcloudGlobalsVuePlugin.js'
 import {
 	signalingGetSettingsForRecording,
@@ -40,6 +42,86 @@ if (!window.OCA.Talk) {
 }
 
 const router = createTalkRouter()
+const tokenStore = useTokenStore(pinia)
+
+let speakerTimeline = null
+let unsubscribeSpeakerTimeline = null
+
+function findParticipantDisplayName(attendeeId) {
+	const participants = store.getters.participantsList(tokenStore.token)
+	return participants.find((participant) => participant.attendeeId === Number(attendeeId))?.displayName ?? t('spreed', 'Unknown speaker')
+}
+
+function startSpeakerTimeline() {
+	if (unsubscribeSpeakerTimeline) {
+		unsubscribeSpeakerTimeline()
+	}
+
+	speakerTimeline = {
+		version: 1,
+		startedAt: Date.now() / 1000,
+		segments: [],
+		active: {},
+	}
+
+	unsubscribeSpeakerTimeline = store.subscribe((mutation) => {
+		if (mutation.type !== 'setSpeaking' || !speakerTimeline) {
+			return
+		}
+
+		const { attendeeId, speaking } = mutation.payload
+		const now = Date.now() / 1000 - speakerTimeline.startedAt
+		const key = String(attendeeId)
+
+		if (speaking) {
+			speakerTimeline.active[key] = {
+				start: now,
+				displayName: findParticipantDisplayName(attendeeId),
+			}
+			return
+		}
+
+		const activeSpeaker = speakerTimeline.active[key]
+		if (!activeSpeaker) {
+			return
+		}
+
+		speakerTimeline.segments.push({
+			start: activeSpeaker.start,
+			end: now,
+			displayName: activeSpeaker.displayName,
+		})
+		delete speakerTimeline.active[key]
+	})
+}
+
+function stopSpeakerTimeline() {
+	if (!speakerTimeline) {
+		return null
+	}
+
+	const now = Date.now() / 1000 - speakerTimeline.startedAt
+	Object.values(speakerTimeline.active).forEach((activeSpeaker) => {
+		speakerTimeline.segments.push({
+			start: activeSpeaker.start,
+			end: now,
+			displayName: activeSpeaker.displayName,
+		})
+	})
+
+	if (unsubscribeSpeakerTimeline) {
+		unsubscribeSpeakerTimeline()
+		unsubscribeSpeakerTimeline = null
+	}
+
+	const timeline = {
+		version: speakerTimeline.version,
+		startedAt: speakerTimeline.startedAt,
+		segments: speakerTimeline.segments,
+	}
+	speakerTimeline = null
+	return timeline
+}
 
 const instance = createApp(RecordingApp)
 	.use(pinia)
@@ -55,5 +137,7 @@ OCA.Talk.instance = instance
 OCA.Talk.signalingGetSettingsForRecording = signalingGetSettingsForRecording
 OCA.Talk.signalingJoinCallForRecording = signalingJoinCallForRecording
 OCA.Talk.signalingKill = signalingKill
+OCA.Talk.startSpeakerTimeline = startSpeakerTimeline
+OCA.Talk.stopSpeakerTimeline = stopSpeakerTimeline
 
 export default instance
