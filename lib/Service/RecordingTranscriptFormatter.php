@@ -25,6 +25,9 @@ class RecordingTranscriptFormatter {
 		if ($speakerTimeline === null || !isset($speakerTimeline['segments']) || !is_array($speakerTimeline['segments'])) {
 			return $this->plainTextFromSegments($transcription['segments'], $taskOutput);
 		}
+		if (!$this->hasUsableSpeakerSegments($speakerTimeline['segments'])) {
+			return $this->plainTextFromSegments($transcription['segments'], $taskOutput);
+		}
 
 		$blocks = [];
 		foreach ($transcription['segments'] as $segment) {
@@ -133,6 +136,24 @@ class RecordingTranscriptFormatter {
 		}
 
 		return $nearestGap !== null && $nearestGap <= self::MAX_NEAREST_GAP_SECONDS && $nearestSpeaker !== '' ? $nearestSpeaker : null;
+	}
+
+	/**
+	 * @param list<mixed> $speakerSegments
+	 */
+	private function hasUsableSpeakerSegments(array $speakerSegments): bool {
+		foreach ($speakerSegments as $speakerSegment) {
+			if (!is_array($speakerSegment) || trim((string)($speakerSegment['displayName'] ?? '')) === '') {
+				continue;
+			}
+
+			if ($this->numberOrNull($speakerSegment['start'] ?? null) !== null
+				&& $this->numberOrNull($speakerSegment['end'] ?? null) !== null) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	private function numberOrNull(mixed $value): ?float {

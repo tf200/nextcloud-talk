@@ -15,6 +15,7 @@ import pinia from './stores/pinia.ts'
 import { useTokenStore } from './stores/token.ts'
 import { NextcloudGlobalsVuePlugin } from './utils/NextcloudGlobalsVuePlugin.js'
 import {
+	callParticipantCollection,
 	signalingGetSettingsForRecording,
 	signalingJoinCallForRecording,
 	signalingKill,
@@ -48,15 +49,27 @@ let speakerTimeline = null
 let unsubscribeSpeakerTimeline = null
 
 /**
+ * @param {object} callParticipantModel participant model
+ * @return {string|null} stable key for the participant
+ */
+function getSpeakerKey(callParticipantModel) {
+	return callParticipantModel.attributes.nextcloudSessionId || callParticipantModel.attributes.peerId
+}
+
+/**
  * Finds the display name for a participant in the recording call.
  *
- * @param {number|string} attendeeId attendee ID
+ * @param {number|string|undefined|null} attendeeId attendee ID
  * @param {string|undefined|null} fallbackDisplayName display name from signaling
  * @return {string} display name
  */
 function findParticipantDisplayName(attendeeId, fallbackDisplayName) {
 	if (fallbackDisplayName) {
 		return fallbackDisplayName
+	}
+
+	if (attendeeId === undefined || attendeeId === null) {
+		return t('spreed', 'Unknown speaker')
 	}
 
 	const participants = store.getters.participantsList(tokenStore.token)
@@ -74,8 +87,86 @@ function getSpeakerTimelineSegment(activeSpeaker, end) {
 	return {
 		start: activeSpeaker.start,
 		end,
-		attendeeId: Number(activeSpeaker.attendeeId),
+		attendeeId: activeSpeaker.attendeeId === undefined ? undefined : Number(activeSpeaker.attendeeId),
+		peerId: activeSpeaker.peerId,
+		nextcloudSessionId: activeSpeaker.nextcloudSessionId,
 		displayName: findParticipantDisplayName(activeSpeaker.attendeeId, activeSpeaker.displayName),
+	}
+}
+
+/**
+ * @param {string} key speaker key
+ * @param {number} end segment end time
+ */
+function closeSpeakerSegment(key, end) {
+	const activeSpeaker = speakerTimeline?.active[key]
+	if (!activeSpeaker) {
+		return
+	}
+
+	speakerTimeline.segments.push(getSpeakerTimelineSegment(activeSpeaker, end))
+	delete speakerTimeline.active[key]
+}
+
+/**
+ * @param {object} callParticipantModel participant model
+ */
+function updateSpeakerName(callParticipantModel) {
+	const key = getSpeakerKey(callParticipantModel)
+	if (!key || !speakerTimeline?.active[key]) {
+		return
+	}
+
+	speakerTimeline.active[key].displayName = callParticipantModel.attributes.name
+	speakerTimeline.active[key].nextcloudSessionId = callParticipantModel.attributes.nextcloudSessionId
+}
+
+/**
+ * @param {object} callParticipantModel participant model
+ * @param {boolean} speaking whether the participant is speaking
+ */
+function handleParticipantSpeaking(callParticipantModel, speaking) {
+	if (!speakerTimeline) {
+		return
+	}
+
+	const key = getSpeakerKey(callParticipantModel)
+	if (!key) {
+		return
+	}
+
+	const now = Date.now() / 1000 - speakerTimeline.startedAt
+	if (speaking) {
+		speakerTimeline.active[key] = {
+			start: now,
+			peerId: callParticipantModel.attributes.peerId,
+			nextcloudSessionId: callParticipantModel.attributes.nextcloudSessionId,
+			displayName: callParticipantModel.attributes.name,
+		}
+		return
+	}
+
+	updateSpeakerName(callParticipantModel)
+	closeSpeakerSegment(key, now)
+}
+
+/**
+ * @param {object} callParticipantModel participant model
+ */
+function subscribeParticipantModel(callParticipantModel) {
+	const handleSpeaking = (speaking) => handleParticipantSpeaking(callParticipantModel, speaking)
+	const handleName = () => updateSpeakerName(callParticipantModel)
+
+	callParticipantModel.on('change:speaking', handleSpeaking)
+	callParticipantModel.on('change:name', handleName)
+
+	speakerTimeline.unsubscribe.push(() => {
+		callParticipantModel.off('change:speaking', handleSpeaking)
+		callParticipantModel.off('change:name', handleName)
+	})
+
+	if (callParticipantModel.attributes.speaking) {
+		handleParticipantSpeaking(callParticipantModel, true)
 	}
 }
 
@@ -92,38 +183,26 @@ function startSpeakerTimeline() {
 		startedAt: Date.now() / 1000,
 		segments: [],
 		active: {},
+		unsubscribe: [],
 	}
 
-	unsubscribeSpeakerTimeline = store.subscribe((mutation) => {
-		if (mutation.type !== 'setSpeaking' || !speakerTimeline) {
-			return
+	callParticipantCollection.callParticipantModels.forEach(subscribeParticipantModel)
+
+	const handleAddParticipant = (callParticipantModel) => subscribeParticipantModel(callParticipantModel)
+	const handleRemoveParticipant = (callParticipantModel) => {
+		const key = getSpeakerKey(callParticipantModel)
+		if (key) {
+			closeSpeakerSegment(key, Date.now() / 1000 - speakerTimeline.startedAt)
 		}
+	}
+	callParticipantCollection.on('add', handleAddParticipant)
+	callParticipantCollection.on('remove', handleRemoveParticipant)
 
-		const { attendeeId, displayName, speaking } = mutation.payload
-		const now = Date.now() / 1000 - speakerTimeline.startedAt
-		const key = String(attendeeId)
-
-		if (speaking) {
-			speakerTimeline.active[key] = {
-				start: now,
-				attendeeId,
-				displayName,
-			}
-			return
-		}
-
-		if (displayName && speakerTimeline.active[key]) {
-			speakerTimeline.active[key].displayName = displayName
-		}
-
-		const activeSpeaker = speakerTimeline.active[key]
-		if (!activeSpeaker) {
-			return
-		}
-
-		speakerTimeline.segments.push(getSpeakerTimelineSegment(activeSpeaker, now))
-		delete speakerTimeline.active[key]
-	})
+	unsubscribeSpeakerTimeline = () => {
+		callParticipantCollection.off('add', handleAddParticipant)
+		callParticipantCollection.off('remove', handleRemoveParticipant)
+		speakerTimeline?.unsubscribe.forEach((unsubscribe) => unsubscribe())
+	}
 }
 
 /**

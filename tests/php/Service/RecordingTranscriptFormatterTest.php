@@ -84,6 +84,23 @@ class RecordingTranscriptFormatterTest extends TestCase {
 		);
 	}
 
+	public function testFallsBackToPlainTextWhenTimelineHasNoUsableSpeakerSegments(): void {
+		$output = json_encode([
+			'segments' => [
+				['start' => 0.0, 'end' => 1.0, 'text' => 'Nobody knows'],
+			],
+		], JSON_THROW_ON_ERROR);
+
+		$speakerTimeline = [
+			'segments' => [],
+		];
+
+		$this->assertSame(
+			'Nobody knows',
+			$this->formatter->format($output, $speakerTimeline),
+		);
+	}
+
 	public function testUsesNearestSpeakerWhenTimelineIsSlightlyShifted(): void {
 		$output = json_encode([
 			'segments' => [
