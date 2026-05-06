@@ -11,6 +11,7 @@ namespace OCA\Talk\Service;
 class RecordingTranscriptFormatter {
 	private const MIN_OVERLAP_SECONDS = 0.2;
 	private const MERGE_GAP_SECONDS = 2.0;
+	private const MAX_NEAREST_GAP_SECONDS = 5.0;
 
 	/**
 	 * @param array<string, mixed>|null $speakerTimeline
@@ -94,6 +95,8 @@ class RecordingTranscriptFormatter {
 	private function findSpeaker(array $speakerSegments, float $start, float $end): ?string {
 		$bestSpeaker = null;
 		$bestOverlap = 0.0;
+		$nearestSpeaker = null;
+		$nearestGap = null;
 
 		foreach ($speakerSegments as $speakerSegment) {
 			if (!is_array($speakerSegment) || !isset($speakerSegment['displayName'])) {
@@ -111,9 +114,25 @@ class RecordingTranscriptFormatter {
 				$bestOverlap = $overlap;
 				$bestSpeaker = trim((string)$speakerSegment['displayName']);
 			}
+
+			$gap = 0.0;
+			if ($end < $speakerStart) {
+				$gap = $speakerStart - $end;
+			} elseif ($start > $speakerEnd) {
+				$gap = $start - $speakerEnd;
+			}
+
+			if ($nearestGap === null || $gap < $nearestGap) {
+				$nearestGap = $gap;
+				$nearestSpeaker = trim((string)$speakerSegment['displayName']);
+			}
 		}
 
-		return $bestOverlap >= self::MIN_OVERLAP_SECONDS && $bestSpeaker !== '' ? $bestSpeaker : null;
+		if ($bestOverlap >= self::MIN_OVERLAP_SECONDS && $bestSpeaker !== '') {
+			return $bestSpeaker;
+		}
+
+		return $nearestGap !== null && $nearestGap <= self::MAX_NEAREST_GAP_SECONDS && $nearestSpeaker !== '' ? $nearestSpeaker : null;
 	}
 
 	private function numberOrNull(mixed $value): ?float {

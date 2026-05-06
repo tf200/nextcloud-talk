@@ -47,11 +47,36 @@ const tokenStore = useTokenStore(pinia)
 let speakerTimeline = null
 let unsubscribeSpeakerTimeline = null
 
+/**
+ * Finds the display name for a participant in the recording call.
+ *
+ * @param {number|string} attendeeId attendee ID
+ * @return {string} display name
+ */
 function findParticipantDisplayName(attendeeId) {
 	const participants = store.getters.participantsList(tokenStore.token)
 	return participants.find((participant) => participant.attendeeId === Number(attendeeId))?.displayName ?? t('spreed', 'Unknown speaker')
 }
 
+/**
+ * Creates a speaker timeline segment and resolves the name as late as possible.
+ *
+ * @param {object} activeSpeaker active speaker metadata
+ * @param {number} end segment end time
+ * @return {object} speaker timeline segment
+ */
+function getSpeakerTimelineSegment(activeSpeaker, end) {
+	return {
+		start: activeSpeaker.start,
+		end,
+		attendeeId: Number(activeSpeaker.attendeeId),
+		displayName: findParticipantDisplayName(activeSpeaker.attendeeId),
+	}
+}
+
+/**
+ * Starts collecting speaker activity metadata for the recording.
+ */
 function startSpeakerTimeline() {
 	if (unsubscribeSpeakerTimeline) {
 		unsubscribeSpeakerTimeline()
@@ -76,7 +101,7 @@ function startSpeakerTimeline() {
 		if (speaking) {
 			speakerTimeline.active[key] = {
 				start: now,
-				displayName: findParticipantDisplayName(attendeeId),
+				attendeeId,
 			}
 			return
 		}
@@ -86,15 +111,16 @@ function startSpeakerTimeline() {
 			return
 		}
 
-		speakerTimeline.segments.push({
-			start: activeSpeaker.start,
-			end: now,
-			displayName: activeSpeaker.displayName,
-		})
+		speakerTimeline.segments.push(getSpeakerTimelineSegment(activeSpeaker, now))
 		delete speakerTimeline.active[key]
 	})
 }
 
+/**
+ * Stops collecting speaker activity metadata and returns the timeline.
+ *
+ * @return {object|null} speaker timeline
+ */
 function stopSpeakerTimeline() {
 	if (!speakerTimeline) {
 		return null
@@ -102,11 +128,7 @@ function stopSpeakerTimeline() {
 
 	const now = Date.now() / 1000 - speakerTimeline.startedAt
 	Object.values(speakerTimeline.active).forEach((activeSpeaker) => {
-		speakerTimeline.segments.push({
-			start: activeSpeaker.start,
-			end: now,
-			displayName: activeSpeaker.displayName,
-		})
+		speakerTimeline.segments.push(getSpeakerTimelineSegment(activeSpeaker, now))
 	})
 
 	if (unsubscribeSpeakerTimeline) {

@@ -83,4 +83,23 @@ class RecordingTranscriptFormatterTest extends TestCase {
 			$this->formatter->format($output, $speakerTimeline),
 		);
 	}
+
+	public function testUsesNearestSpeakerWhenTimelineIsSlightlyShifted(): void {
+		$output = json_encode([
+			'segments' => [
+				['start' => 0.0, 'end' => 1.0, 'text' => 'Hello there'],
+			],
+		], JSON_THROW_ON_ERROR);
+
+		$speakerTimeline = [
+			'segments' => [
+				['start' => 3.0, 'end' => 5.0, 'displayName' => 'Alice'],
+			],
+		];
+
+		$this->assertSame(
+			'Alice: Hello there',
+			$this->formatter->format($output, $speakerTimeline),
+		);
+	}
 }
