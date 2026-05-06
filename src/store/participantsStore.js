@@ -439,14 +439,18 @@ const mutations = {
 	 * @param {object} state - current store state.
 	 * @param {object} data - the wrapping object.
 	 * @param {string} data.attendeeId - the attendee ID of the participant in conversation.
+	 * @param {string} data.displayName - the display name of the participant in conversation.
 	 * @param {boolean} data.speaking - whether the participant is speaking or not
 	 */
-	setSpeaking(state, { attendeeId, speaking }) {
+	setSpeaking(state, { attendeeId, displayName, speaking }) {
 		// create a dummy object for current call
 		if (!state.speaking[attendeeId]) {
-			state.speaking[attendeeId] = { speaking, lastTimestamp: Date.now(), totalCountedTime: 0 }
+			state.speaking[attendeeId] = { speaking, displayName, lastTimestamp: Date.now(), totalCountedTime: 0 }
 		}
 		state.speaking[attendeeId].speaking = speaking
+		if (displayName) {
+			state.speaking[attendeeId].displayName = displayName
+		}
 	},
 
 	/**
@@ -1203,10 +1207,10 @@ const actions = {
 		}
 	},
 
-	setSpeaking(context, { attendeeId, speaking }) {
+	setSpeaking(context, { attendeeId, displayName, speaking }) {
 		// We should update time before speaking state, to be able to check previous state
 		context.commit('updateTimeSpeaking', { attendeeId, speaking })
-		context.commit('setSpeaking', { attendeeId, speaking })
+		context.commit('setSpeaking', { attendeeId, displayName, speaking })
 
 		if (!context.state.speakingInterval && speaking) {
 			const interval = setInterval(() => {

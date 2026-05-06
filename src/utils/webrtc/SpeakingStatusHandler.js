@@ -104,6 +104,7 @@ export default class SpeakingStatusHandler {
 	#handleLocalSpeaking(localMediaModel, speaking) {
 		this.#store.dispatch('setSpeaking', {
 			attendeeId: this.#actorStore.attendeeId,
+			displayName: this.#actorStore.displayName,
 			speaking,
 		})
 	}
@@ -115,6 +116,7 @@ export default class SpeakingStatusHandler {
 	#handleLocalPeerId() {
 		this.#store.dispatch('setSpeaking', {
 			attendeeId: this.#actorStore.attendeeId,
+			displayName: this.#actorStore.displayName,
 			speaking: this.#localMediaModel.attributes.speaking,
 		})
 	}
@@ -137,6 +139,7 @@ export default class SpeakingStatusHandler {
 
 		this.#store.dispatch('setSpeaking', {
 			attendeeId,
+			displayName: callParticipantModel.attributes.name,
 			speaking,
 		})
 	}

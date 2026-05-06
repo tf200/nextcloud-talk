@@ -51,9 +51,14 @@ let unsubscribeSpeakerTimeline = null
  * Finds the display name for a participant in the recording call.
  *
  * @param {number|string} attendeeId attendee ID
+ * @param {string|undefined|null} fallbackDisplayName display name from signaling
  * @return {string} display name
  */
-function findParticipantDisplayName(attendeeId) {
+function findParticipantDisplayName(attendeeId, fallbackDisplayName) {
+	if (fallbackDisplayName) {
+		return fallbackDisplayName
+	}
+
 	const participants = store.getters.participantsList(tokenStore.token)
 	return participants.find((participant) => participant.attendeeId === Number(attendeeId))?.displayName ?? t('spreed', 'Unknown speaker')
 }
@@ -70,7 +75,7 @@ function getSpeakerTimelineSegment(activeSpeaker, end) {
 		start: activeSpeaker.start,
 		end,
 		attendeeId: Number(activeSpeaker.attendeeId),
-		displayName: findParticipantDisplayName(activeSpeaker.attendeeId),
+		displayName: findParticipantDisplayName(activeSpeaker.attendeeId, activeSpeaker.displayName),
 	}
 }
 
@@ -94,7 +99,7 @@ function startSpeakerTimeline() {
 			return
 		}
 
-		const { attendeeId, speaking } = mutation.payload
+		const { attendeeId, displayName, speaking } = mutation.payload
 		const now = Date.now() / 1000 - speakerTimeline.startedAt
 		const key = String(attendeeId)
 
@@ -102,8 +107,13 @@ function startSpeakerTimeline() {
 			speakerTimeline.active[key] = {
 				start: now,
 				attendeeId,
+				displayName,
 			}
 			return
+		}
+
+		if (displayName && speakerTimeline.active[key]) {
+			speakerTimeline.active[key].displayName = displayName
 		}
 
 		const activeSpeaker = speakerTimeline.active[key]
