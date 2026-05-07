@@ -53,6 +53,18 @@ async function setTypingStatusPrivacy(privacy: number): setUserSettingsResponse 
 }
 
 /**
+ * Sets the call recording summary template for the user
+ *
+ * @param template The summary formatting instructions
+ */
+async function setCallRecordingSummaryTemplate(template: string): setUserSettingsResponse {
+	return axios.post(generateOcsUrl('apps/spreed/api/v1/settings/user'), {
+		key: 'call_recording_summary_template',
+		value: template,
+	} as setUserSettingsParams)
+}
+
+/**
  * Save the SIP settings
  *
  * @param payload payload
@@ -124,6 +136,7 @@ async function setUserConfig(appId: string, configKey: string, configValue: stri
 export {
 	setAttachmentFolder,
 	setBlurVirtualBackground,
+	setCallRecordingSummaryTemplate,
 	setConversationsListStyle,
 	setPlaySounds,
 	setReadStatusPrivacy,

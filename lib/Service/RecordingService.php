@@ -335,7 +335,7 @@ class RecordingService {
 
 		$task = new Task(
 			TextToTextSummary::ID,
-			['input' => $output],
+			['input' => $this->buildSummaryInput($owner, $output)],
 			Application::APP_ID,
 			$owner,
 			'call/summary/' . $room->getToken() . '/' . $recordingFileId,
@@ -347,6 +347,23 @@ class RecordingService {
 		} catch (Exception $e) {
 			$this->logger->error('An error occurred while trying to summarize the call recording', ['exception' => $e]);
 		}
+	}
+
+	private function buildSummaryInput(string $owner, string $transcript): string {
+		$template = trim($this->serverConfig->getUserValue($owner, 'spreed', UserPreference::CALL_RECORDING_SUMMARY_TEMPLATE, ''));
+		if ($template === '') {
+			return $transcript;
+		}
+
+		return "Summarize this call transcript.\n\n"
+			. "Follow these user-defined summary formatting instructions:\n"
+			. "---\n$template\n---\n\n"
+			. "Rules:\n"
+			. "- Use the predominant language of the transcript unless the formatting instructions explicitly request another language.\n"
+			. "- Do not invent decisions, action items, owners, dates, or attendees.\n"
+			. "- If a requested section has no information, write \"None\" or omit it if the formatting instructions say so.\n\n"
+			. "Transcript:\n"
+			. "---\n$transcript\n---";
 	}
 
 	/**

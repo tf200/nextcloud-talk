@@ -12,6 +12,7 @@ import { getTalkConfig } from '../services/CapabilitiesManager.ts'
 import {
 	setAttachmentFolder,
 	setBlurVirtualBackground,
+	setCallRecordingSummaryTemplate,
 	setConversationsListStyle,
 	setReadStatusPrivacy,
 	setStartWithoutMedia,
@@ -34,6 +35,7 @@ export const useSettingsStore = defineStore('settings', () => {
 
 	const attachmentFolder = ref<string>(loadState('spreed', 'attachment_folder', ''))
 	const attachmentFolderFreeSpace = ref<number>(loadState('spreed', 'attachment_folder_free_space', 0))
+	const callRecordingSummaryTemplate = ref<string>(loadState('spreed', 'call_recording_summary_template', ''))
 
 	/**
 	 * Update the read status privacy for the user
@@ -105,6 +107,16 @@ export const useSettingsStore = defineStore('settings', () => {
 		attachmentFolder.value = value
 	}
 
+	/**
+	 * Update the call recording summary template for the user
+	 *
+	 * @param value - new summary formatting instructions
+	 */
+	async function updateCallRecordingSummaryTemplate(value: string) {
+		await setCallRecordingSummaryTemplate(value)
+		callRecordingSummaryTemplate.value = value
+	}
+
 	return {
 		readStatusPrivacy,
 		typingStatusPrivacy,
@@ -114,6 +126,7 @@ export const useSettingsStore = defineStore('settings', () => {
 		conversationsListStyle,
 		attachmentFolder,
 		attachmentFolderFreeSpace,
+		callRecordingSummaryTemplate,
 
 		updateReadStatusPrivacy,
 		updateTypingStatusPrivacy,
@@ -122,5 +135,6 @@ export const useSettingsStore = defineStore('settings', () => {
 		updateStartWithoutMedia,
 		updateConversationsListStyle,
 		updateAttachmentFolder,
+		updateCallRecordingSummaryTemplate,
 	}
 })

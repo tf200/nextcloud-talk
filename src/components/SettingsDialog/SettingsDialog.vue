@@ -113,6 +113,26 @@
 			</NcFormBoxButton>
 		</NcAppSettingsSection>
 
+		<NcAppSettingsSection
+			v-if="!isGuest"
+			id="recording_summaries"
+			:name="t('spreed', 'Recording summaries')">
+			<NcTextArea
+				v-model="summaryTemplateDraft"
+				:label="t('spreed', 'Summary template')"
+				:helper-text="t('spreed', 'Tell the AI how call recording summaries should be structured. Leave empty to use the default format.')"
+				:placeholder="summaryTemplatePlaceholder"
+				:disabled="summaryTemplateLoading"
+				:maxlength="4000" />
+			<NcButton
+				variant="primary"
+				wide
+				:disabled="summaryTemplateLoading || summaryTemplateDraft === settingsStore.callRecordingSummaryTemplate"
+				@click="saveSummaryTemplate">
+				{{ t('spreed', 'Save summary template') }}
+			</NcButton>
+		</NcAppSettingsSection>
+
 		<NcAppSettingsShortcutsSection
 			v-if="!disableKeyboardShortcuts">
 			<NcHotkeyList>
@@ -159,6 +179,7 @@ import NcFormBoxSwitch from '@nextcloud/vue/components/NcFormBoxSwitch'
 import NcHotkey from '@nextcloud/vue/components/NcHotkey'
 import NcHotkeyList from '@nextcloud/vue/components/NcHotkeyList'
 import NcKbd from '@nextcloud/vue/components/NcKbd'
+import NcTextArea from '@nextcloud/vue/components/NcTextArea'
 import IconFolderOpenOutline from 'vue-material-design-icons/FolderOpenOutline.vue'
 import IconMicrophoneOutline from 'vue-material-design-icons/MicrophoneOutline.vue'
 import { CONVERSATION, PRIVACY } from '../../constants.ts'
@@ -192,6 +213,7 @@ export default {
 		NcHotkeyList,
 		NcHotkey,
 		NcKbd,
+		NcTextArea,
 	},
 
 	setup() {
@@ -222,6 +244,8 @@ export default {
 			privacyLoading: false,
 			playSoundsLoading: false,
 			mediaLoading: false,
+			summaryTemplateDraft: '',
+			summaryTemplateLoading: false,
 		}
 	},
 
@@ -257,11 +281,16 @@ export default {
 		hideMediaSettings() {
 			return !this.settingsStore.showMediaSettings
 		},
+
+		summaryTemplatePlaceholder() {
+			return t('spreed', 'Example:\n\n## Decisions\n- ...\n\n## Action items\n- [ ] Owner: task\n\n## Open questions\n- ...')
+		},
 	},
 
 	mounted() {
 		subscribe('show-settings', this.handleShowSettings)
 		this.attachmentFolderLoading = false
+		this.summaryTemplateDraft = this.settingsStore.callRecordingSummaryTemplate
 	},
 
 	beforeUnmount() {
@@ -364,6 +393,18 @@ export default {
 				showError(t('spreed', 'Error while setting default media state'))
 			} finally {
 				this.mediaLoading = false
+			}
+		},
+
+		async saveSummaryTemplate() {
+			this.summaryTemplateLoading = true
+			try {
+				await this.settingsStore.updateCallRecordingSummaryTemplate(this.summaryTemplateDraft)
+				showSuccess(t('spreed', 'Summary template saved'))
+			} catch (exception) {
+				showError(t('spreed', 'Error while saving summary template'))
+			} finally {
+				this.summaryTemplateLoading = false
 			}
 		},
 

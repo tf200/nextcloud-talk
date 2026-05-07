@@ -120,6 +120,11 @@ trait TInitialState {
 		);
 
 		$this->initialState->provideInitialState(
+			'call_recording_summary_template',
+			$this->serverConfig->getUserValue($user->getUID(), 'spreed', UserPreference::CALL_RECORDING_SUMMARY_TEMPLATE, '')
+		);
+
+		$this->initialState->provideInitialState(
 			'force_enable_blur_filter',
 			$this->serverConfig->getUserValue($user->getUID(), 'theming', 'force_enable_blur_filter', ''));
 
@@ -215,6 +220,11 @@ trait TInitialState {
 		$this->initialState->provideInitialState(
 			'play_sounds',
 			$this->talkConfig->getPlaySoundsDefaultForGuests()
+		);
+
+		$this->initialState->provideInitialState(
+			'call_recording_summary_template',
+			''
 		);
 	}
 }

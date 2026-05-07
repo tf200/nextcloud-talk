@@ -9077,7 +9077,7 @@ export interface operations {
                      * @description Key to update
                      * @enum {string}
                      */
-                    key: "attachment_folder" | "read_status_privacy" | "typing_privacy" | "play_sounds";
+                    key: "attachment_folder" | "read_status_privacy" | "typing_privacy" | "play_sounds" | "call_recording_summary_template";
                     /** @description New value for the key */
                     value?: (string | number) | null;
                 };

@@ -59,6 +59,10 @@ class BeforePreferenceSetEventListener implements IEventListener {
 			return $this->validateAttachmentFolder($userId, $value);
 		}
 
+		if ($key === UserPreference::CALL_RECORDING_SUMMARY_TEMPLATE) {
+			return is_string($value) && strlen($value) <= 4000;
+		}
+
 		// "boolean" yes/no
 		if ($key === UserPreference::CALLS_START_WITHOUT_MEDIA
 			|| $key === UserPreference::PLAY_SOUNDS

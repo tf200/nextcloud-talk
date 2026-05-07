@@ -12,6 +12,7 @@ class UserPreference {
 	public const ATTACHMENT_FOLDER = 'attachment_folder';
 	public const BLUR_VIRTUAL_BACKGROUND = 'blur_virtual_background';
 	public const CALLS_START_WITHOUT_MEDIA = 'calls_start_without_media';
+	public const CALL_RECORDING_SUMMARY_TEMPLATE = 'call_recording_summary_template';
 	public const CONVERSATIONS_LIST_STYLE = 'conversations_list_style';
 	public const PLAY_SOUNDS = 'play_sounds';
 	public const TYPING_PRIVACY = 'typing_privacy';
