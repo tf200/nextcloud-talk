@@ -15,7 +15,7 @@ use OCA\Talk\Exceptions\ParticipantNotFoundException;
 use OCA\Talk\Exceptions\RoomNotFoundException;
 use OCA\Talk\Exceptions\UnauthorizedException;
 use OCA\Talk\Manager;
-use OCA\Talk\Middleware\Attribute\RequireLoggedInModeratorParticipant;
+use OCA\Talk\Middleware\Attribute\RequireLoggedInParticipant;
 use OCA\Talk\Middleware\Attribute\RequireModeratorParticipant;
 use OCA\Talk\Middleware\Attribute\RequireRoom;
 use OCA\Talk\Room;
@@ -33,6 +33,8 @@ use OCP\AppFramework\Http\Attribute\RequestHeader;
 use OCP\AppFramework\Http\DataResponse;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\Http\Client\IClientService;
+use OCP\IAppManager;
+use OCP\IDBConnection;
 use OCP\IRequest;
 use Psr\Log\LoggerInterface;
 
@@ -51,8 +53,43 @@ class RecordingController extends AEnvironmentAwareOCSController {
 		private ITimeFactory $timeFactory,
 		private ChecksumVerificationService $checksumVerificationService,
 		private LoggerInterface $logger,
+		private IAppManager $appManager,
+		private IDBConnection $dbConnection,
 	) {
 		parent::__construct($appName, $request);
+	}
+
+	private function canManageRecording(): bool {
+		if ($this->participant->hasModeratorPermissions(false)) {
+			return true;
+		}
+
+		if ($this->userId === null || !$this->appManager->isInstalled('projectcreatoraio')) {
+			return false;
+		}
+
+		try {
+			$query = $this->dbConnection->getQueryBuilder();
+			$result = $query->select($query->func()->count('*', 'recording_project_member_count'))
+				->from('custom_projects', 'p')
+				->innerJoin('p', 'group_user', 'gu', $query->expr()->eq('p.project_group_gid', 'gu.gid'))
+				->where($query->expr()->eq('p.talk_conversation_token', $query->createNamedParameter($this->room->getToken())))
+				->andWhere($query->expr()->eq('gu.uid', $query->createNamedParameter($this->userId)))
+				->setMaxResults(1)
+				->executeQuery();
+
+			$count = (int)$result->fetchOne();
+			$result->closeCursor();
+
+			return $count > 0;
+		} catch (\Throwable $e) {
+			$this->logger->debug('Could not check project recording permission', [
+				'exception' => $e,
+				'token' => $this->room->getToken(),
+				'userId' => $this->userId,
+			]);
+			return false;
+		}
 	}
 
 	/**
@@ -339,8 +376,12 @@ class RecordingController extends AEnvironmentAwareOCSController {
 	 * 400: Starting recording is not possible
 	 */
 	#[NoAdminRequired]
-	#[RequireLoggedInModeratorParticipant]
+	#[RequireLoggedInParticipant]
 	public function start(int $status): DataResponse {
+		if (!$this->canManageRecording()) {
+			return new DataResponse(['error' => 'recording_permissions'], Http::STATUS_FORBIDDEN);
+		}
+
 		try {
 			$this->recordingService->start($this->room, $status, $this->userId, $this->participant);
 		} catch (InvalidArgumentException $e) {
@@ -358,8 +399,12 @@ class RecordingController extends AEnvironmentAwareOCSController {
 	 * 400: Stopping recording is not possible
 	 */
 	#[NoAdminRequired]
-	#[RequireLoggedInModeratorParticipant]
+	#[RequireLoggedInParticipant]
 	public function stop(): DataResponse {
+		if (!$this->canManageRecording()) {
+			return new DataResponse(['error' => 'recording_permissions'], Http::STATUS_FORBIDDEN);
+		}
+
 		try {
 			$this->recordingService->stop($this->room, $this->participant);
 		} catch (InvalidArgumentException $e) {

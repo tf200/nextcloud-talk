@@ -29,40 +29,42 @@
 					</NcActionButton>
 				</template>
 
-				<!-- Call recording -->
-				<template v-if="canModerateRecording">
-					<NcActionButton
-						v-if="!isRecording && !isStartingRecording && isInCall"
-						closeAfterClick
-						@click="startRecording">
-						<template #icon>
-							<NcIconSvgWrapper
-								:svg="IconScreenRecordOutline"
-								:size="20" />
-						</template>
-						{{ t('spreed', 'Start recording') }}
-					</NcActionButton>
-					<NcActionButton
-						v-else-if="isStartingRecording && isInCall"
-						closeAfterClick
-						@click="stopRecording">
-						<template #icon>
-							<NcLoadingIcon :size="20" />
-						</template>
-						{{ t('spreed', 'Cancel recording start') }}
-					</NcActionButton>
-					<NcActionButton
-						v-else-if="isRecording && isInCall"
-						closeAfterClick
-						@click="stopRecording">
-						<template #icon>
-							<IconStop :size="20" />
-						</template>
-						{{ t('spreed', 'Stop recording') }}
-					</NcActionButton>
-				</template>
+				<NcActionSeparator v-if="!isOneToOneConversation" />
+			</template>
 
-				<NcActionSeparator v-if="!isOneToOneConversation || canModerateRecording" />
+			<!-- Call recording -->
+			<template v-if="isInCall && canModerateRecording">
+				<NcActionButton
+					v-if="!isRecording && !isStartingRecording"
+					closeAfterClick
+					@click="startRecording">
+					<template #icon>
+						<NcIconSvgWrapper
+							:svg="IconScreenRecordOutline"
+							:size="20" />
+					</template>
+					{{ t('spreed', 'Start recording') }}
+				</NcActionButton>
+				<NcActionButton
+					v-else-if="isStartingRecording"
+					closeAfterClick
+					@click="stopRecording">
+					<template #icon>
+						<NcLoadingIcon :size="20" />
+					</template>
+					{{ t('spreed', 'Cancel recording start') }}
+				</NcActionButton>
+				<NcActionButton
+					v-else-if="isRecording"
+					closeAfterClick
+					@click="stopRecording">
+					<template #icon>
+						<IconStop :size="20" />
+					</template>
+					{{ t('spreed', 'Stop recording') }}
+				</NcActionButton>
+
+				<NcActionSeparator />
 			</template>
 
 			<!-- Go to file -->
@@ -175,6 +177,7 @@ import {
 import { useIsInCall } from '../../composables/useIsInCall.js'
 import { CALL, CONVERSATION, PARTICIPANT } from '../../constants.ts'
 import { getTalkConfig, hasTalkFeature } from '../../services/CapabilitiesManager.ts'
+import { canAccessProjectConversation } from '../../services/recordingService.js'
 import { generateAbsoluteUrl } from '../../utils/handleUrl.ts'
 import { callParticipantCollection } from '../../utils/webrtc/index.js'
 
@@ -239,6 +242,7 @@ export default {
 	data() {
 		return {
 			boundaryElement: document.querySelector('.main-view'),
+			canRecordProjectConversation: false,
 		}
 	},
 
@@ -281,7 +285,8 @@ export default {
 		},
 
 		canModerateRecording() {
-			return getTalkConfig(this.token, 'call', 'recording') || false
+			return (this.canFullModerate || this.canRecordProjectConversation)
+				&& (getTalkConfig(this.token, 'call', 'recording') || false)
 		},
 
 		canConfigureBreakoutRooms() {
@@ -316,8 +321,26 @@ export default {
 		},
 	},
 
+	watch: {
+		token: {
+			handler: 'loadProjectRecordingPermission',
+			immediate: true,
+		},
+
+		'conversation.participantType': 'loadProjectRecordingPermission',
+	},
+
 	methods: {
 		t,
+		async loadProjectRecordingPermission() {
+			this.canRecordProjectConversation = false
+			if (this.canFullModerate) {
+				return
+			}
+
+			this.canRecordProjectConversation = await canAccessProjectConversation(this.token)
+		},
+
 		forceMuteOthers() {
 			callParticipantCollection.callParticipantModels.forEach((callParticipantModel) => {
 				callParticipantModel.forceMute()

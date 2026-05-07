@@ -263,6 +263,7 @@ import { useIsInCall } from '../../composables/useIsInCall.js'
 import { ATTENDEE, AVATAR, CALL, CONFIG, PARTICIPANT, VIRTUAL_BACKGROUND } from '../../constants.ts'
 import BrowserStorage from '../../services/BrowserStorage.js'
 import { getTalkConfig } from '../../services/CapabilitiesManager.ts'
+import { canAccessProjectConversation } from '../../services/recordingService.js'
 import { useActorStore } from '../../stores/actor.ts'
 import { useGuestNameStore } from '../../stores/guestName.ts'
 import { useSettingsStore } from '../../stores/settings.ts'
@@ -404,6 +405,7 @@ export default {
 			skipBlurVirtualBackground: false,
 			mediaLoading: false,
 			isDeviceCheck: false,
+			canRecordProjectConversation: false,
 		}
 	},
 
@@ -475,7 +477,8 @@ export default {
 		},
 
 		canModerateRecording() {
-			return this.canFullModerate && (getTalkConfig(this.token, 'call', 'recording') || false)
+			return (this.canFullModerate || this.canRecordProjectConversation)
+				&& (getTalkConfig(this.token, 'call', 'recording') || false)
 		},
 
 		recordingConsent() {
@@ -656,6 +659,13 @@ export default {
 			}
 		},
 
+		token: {
+			handler: 'loadProjectRecordingPermission',
+			immediate: true,
+		},
+
+		'conversation.participantType': 'loadProjectRecordingPermission',
+
 		hasCall(value) {
 			if (value && this.forceShowMediaSettings) {
 				this.showMediaSettings()
@@ -685,6 +695,15 @@ export default {
 
 	methods: {
 		t,
+		async loadProjectRecordingPermission() {
+			this.canRecordProjectConversation = false
+			if (this.canFullModerate) {
+				return
+			}
+
+			this.canRecordProjectConversation = await canAccessProjectConversation(this.token)
+		},
+
 		showMediaSettings(page) {
 			this.show = true
 			if (page === 'video-verification') {

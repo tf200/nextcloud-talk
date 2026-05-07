@@ -4,7 +4,7 @@
  */
 
 import axios from '@nextcloud/axios'
-import { generateOcsUrl } from '@nextcloud/router'
+import { generateOcsUrl, generateUrl } from '@nextcloud/router'
 
 /**
  * Get welcome message from the recording server
@@ -41,6 +41,25 @@ async function stopCallRecording(token) {
 }
 
 /**
+ * Check whether the current user can access a project linked to this conversation.
+ *
+ * @param {string} token conversation token
+ * @return {Promise<boolean>}
+ */
+async function canAccessProjectConversation(token) {
+	if (!token) {
+		return false
+	}
+
+	try {
+		await axios.get(generateUrl('/apps/projectcreatoraio/api/v1/projects/talk/{token}', { token }))
+		return true
+	} catch (exception) {
+		return false
+	}
+}
+
+/**
  * Get editable transcript or summary content
  *
  * @param {string} token conversation token
@@ -69,6 +88,7 @@ async function shareEditedRecordingFile(token, fileId, timestamp, content) {
 }
 
 export {
+	canAccessProjectConversation,
 	getRecordingFileContent,
 	getWelcomeMessage,
 	shareEditedRecordingFile,

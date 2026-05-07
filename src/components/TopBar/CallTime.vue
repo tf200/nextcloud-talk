@@ -72,7 +72,8 @@ import IconStop from 'vue-material-design-icons/Stop.vue'
 import IconScreenRecordOutline from '../../../img/material-icons/screen-record-outline.svg?raw'
 import { useDocumentVisibility } from '../../composables/useDocumentVisibility.ts'
 import { useGetToken } from '../../composables/useGetToken.ts'
-import { CALL } from '../../constants.ts'
+import { CALL, PARTICIPANT } from '../../constants.ts'
+import { canAccessProjectConversation } from '../../services/recordingService.js'
 import { formattedTime } from '../../utils/formattedTime.ts'
 
 const ONE_HOUR_MS = 60 * 60 * 1000
@@ -112,6 +113,7 @@ export default {
 			showPopover: false,
 			isCallDurationHintShown: false,
 			timer: null,
+			canRecordProjectConversation: false,
 		}
 	},
 
@@ -140,7 +142,13 @@ export default {
 		},
 
 		isShowRecordingControls() {
-			return this.$store.getters.isModerator && (this.isStartingRecording || this.isRecording)
+			return this.canManageRecording && (this.isStartingRecording || this.isRecording)
+		},
+
+		canManageRecording() {
+			return this.conversation.participantType === PARTICIPANT.TYPE.OWNER
+				|| this.conversation.participantType === PARTICIPANT.TYPE.MODERATOR
+				|| this.canRecordProjectConversation
 		},
 
 		isButtonDisabled() {
@@ -172,6 +180,13 @@ export default {
 				this.showCallDurationHint()
 			}
 		},
+
+		token: {
+			handler: 'loadProjectRecordingPermission',
+			immediate: true,
+		},
+
+		'conversation.participantType': 'loadProjectRecordingPermission',
 	},
 
 	mounted() {
@@ -185,6 +200,15 @@ export default {
 
 	methods: {
 		t,
+		async loadProjectRecordingPermission() {
+			this.canRecordProjectConversation = false
+			if (this.conversation.participantType === PARTICIPANT.TYPE.OWNER
+				|| this.conversation.participantType === PARTICIPANT.TYPE.MODERATOR) {
+				return
+			}
+
+			this.canRecordProjectConversation = await canAccessProjectConversation(this.token)
+		},
 
 		stopRecording() {
 			this.$store.dispatch('stopCallRecording', {
