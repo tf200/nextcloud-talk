@@ -13,6 +13,12 @@ class RecordingTranscriptFormatter {
 	private const MERGE_GAP_SECONDS = 2.0;
 	private const MAX_NEAREST_GAP_SECONDS = 5.0;
 
+	public function __construct(
+		private ?RecordingSpeakerMapper $recordingSpeakerMapper = null,
+	) {
+		$this->recordingSpeakerMapper ??= new RecordingSpeakerMapper();
+	}
+
 	/**
 	 * @param array<string, mixed>|null $speakerTimeline
 	 */
@@ -20,6 +26,14 @@ class RecordingTranscriptFormatter {
 		$transcription = json_decode($taskOutput, true);
 		if (!is_array($transcription) || !isset($transcription['segments']) || !is_array($transcription['segments'])) {
 			return $taskOutput;
+		}
+		if (($transcription['diarized'] ?? false) === true || $this->hasDiarizedSegments($transcription['segments'])) {
+			return $this->formatDiarizedSegments(
+				$transcription['segments'],
+				$speakerTimeline,
+				$taskOutput,
+				($transcription['speakerLabelsMayResetAcrossChunks'] ?? false) === true,
+			);
 		}
 
 		if ($speakerTimeline === null || !isset($speakerTimeline['segments']) || !is_array($speakerTimeline['segments'])) {
@@ -73,6 +87,77 @@ class RecordingTranscriptFormatter {
 		return implode("\n\n", array_map(static function (array $block): string {
 			return $block['speaker'] . ': ' . $block['text'];
 		}, $blocks));
+	}
+
+	/**
+	 * @param list<mixed> $segments
+	 * @param array<string, mixed>|null $speakerTimeline
+	 */
+	private function formatDiarizedSegments(array $segments, ?array $speakerTimeline, string $fallback, bool $speakerLabelsMayResetAcrossChunks): string {
+		$speakerNameMap = $this->recordingSpeakerMapper->mapSpeakers($segments, $speakerTimeline, $speakerLabelsMayResetAcrossChunks);
+		$blocks = [];
+		foreach ($segments as $segment) {
+			if (!is_array($segment) || !isset($segment['text'], $segment['speaker'])) {
+				continue;
+			}
+
+			$text = trim((string)$segment['text']);
+			if ($text === '') {
+				continue;
+			}
+
+			$speakerId = trim((string)$segment['speaker']);
+			$speaker = $speakerNameMap[$speakerId] ?? $this->diarizedSpeakerLabel($speakerId);
+			$start = $this->numberOrNull($segment['start'] ?? null);
+			$end = $this->numberOrNull($segment['end'] ?? null);
+
+			$lastIndex = count($blocks) - 1;
+			if ($lastIndex >= 0
+				&& $blocks[$lastIndex]['speaker'] === $speaker
+				&& $start !== null
+				&& $blocks[$lastIndex]['end'] !== null
+				&& $start - $blocks[$lastIndex]['end'] <= self::MERGE_GAP_SECONDS) {
+				$blocks[$lastIndex]['text'] .= ' ' . $text;
+				$blocks[$lastIndex]['end'] = $end;
+				continue;
+			}
+
+			$blocks[] = [
+				'speaker' => $speaker,
+				'text' => $text,
+				'end' => $end,
+			];
+		}
+
+		if ($blocks === []) {
+			return $this->plainTextFromSegments($segments, $fallback);
+		}
+
+		return implode("\n\n", array_map(static function (array $block): string {
+			return $block['speaker'] . ': ' . $block['text'];
+		}, $blocks));
+	}
+
+	/**
+	 * @param list<mixed> $segments
+	 */
+	private function hasDiarizedSegments(array $segments): bool {
+		foreach ($segments as $segment) {
+			if (is_array($segment) && isset($segment['speaker'], $segment['text'])) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	private function diarizedSpeakerLabel(string $speaker): string {
+		$speaker = trim($speaker);
+		if ($speaker === '') {
+			return 'Unknown speaker';
+		}
+
+		return preg_match('/^[A-Z]$/', $speaker) === 1 ? 'Speaker ' . $speaker : $speaker;
 	}
 
 	/**

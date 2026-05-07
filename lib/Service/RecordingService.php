@@ -158,6 +158,7 @@ class RecordingService {
 
 		$shouldTranscribe = $this->serverConfig->getAppValue('spreed', 'call_recording_transcription', 'no') === 'yes';
 		$shouldSummarize = $this->serverConfig->getAppValue('spreed', 'call_recording_summary', 'yes') === 'yes';
+		$shouldDiarize = $this->serverConfig->getAppValue('spreed', 'call_recording_diarization', 'no') === 'yes';
 		if (!$shouldTranscribe && !$shouldSummarize) {
 			$this->logger->debug('Skipping transcription and summary of call recording, as both are disabled');
 			return;
@@ -173,7 +174,7 @@ class RecordingService {
 			AudioToText::ID,
 			[
 				'input' => $fileNode->getId(),
-				'output_format' => 'segments_json',
+				'output_format' => $shouldDiarize ? 'diarized_json' : 'segments_json',
 			],
 			Application::APP_ID,
 			$owner,

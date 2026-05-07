@@ -119,4 +119,90 @@ class RecordingTranscriptFormatterTest extends TestCase {
 			$this->formatter->format($output, $speakerTimeline),
 		);
 	}
+
+	public function testFormatsDiarizedSegmentsWithoutSpeakerTimelineAttribution(): void {
+		$output = json_encode([
+			'diarized' => true,
+			'segments' => [
+				['speaker' => 'A', 'start' => 0.0, 'end' => 1.0, 'text' => 'Hello there'],
+				['speaker' => 'A', 'start' => 1.2, 'end' => 2.0, 'text' => 'how are you?'],
+				['speaker' => 'B', 'start' => 3.0, 'end' => 4.0, 'text' => 'I am fine'],
+			],
+		], JSON_THROW_ON_ERROR);
+
+		$speakerTimeline = [
+			'segments' => [
+				['start' => 0.0, 'end' => 4.0, 'displayName' => 'Alice'],
+			],
+		];
+
+		$this->assertSame(
+			"Speaker A: Hello there how are you?\n\nSpeaker B: I am fine",
+			$this->formatter->format($output, $speakerTimeline),
+		);
+	}
+
+	public function testMapsDiarizedSpeakersToNamesWithStrongTimelineOverlap(): void {
+		$output = json_encode([
+			'diarized' => true,
+			'segments' => [
+				['speaker' => 'A', 'start' => 0.0, 'end' => 7.0, 'text' => 'Hello there'],
+				['speaker' => 'B', 'start' => 8.0, 'end' => 15.0, 'text' => 'General Kenobi'],
+			],
+		], JSON_THROW_ON_ERROR);
+
+		$speakerTimeline = [
+			'segments' => [
+				['start' => 0.1, 'end' => 6.9, 'displayName' => 'Alice'],
+				['start' => 8.1, 'end' => 14.9, 'displayName' => 'Bob'],
+			],
+		];
+
+		$this->assertSame(
+			"Alice: Hello there\n\nBob: General Kenobi",
+			$this->formatter->format($output, $speakerTimeline),
+		);
+	}
+
+	public function testKeepsDiarizedSpeakerLabelWhenTimelineOverlapIsAmbiguous(): void {
+		$output = json_encode([
+			'diarized' => true,
+			'segments' => [
+				['speaker' => 'A', 'start' => 0.0, 'end' => 10.0, 'text' => 'Ambiguous speaker'],
+			],
+		], JSON_THROW_ON_ERROR);
+
+		$speakerTimeline = [
+			'segments' => [
+				['start' => 0.0, 'end' => 6.0, 'displayName' => 'Alice'],
+				['start' => 1.0, 'end' => 6.0, 'displayName' => 'Bob'],
+			],
+		];
+
+		$this->assertSame(
+			'Speaker A: Ambiguous speaker',
+			$this->formatter->format($output, $speakerTimeline),
+		);
+	}
+
+	public function testKeepsDiarizedSpeakerLabelWhenSpeakerLabelsMayResetAcrossChunks(): void {
+		$output = json_encode([
+			'diarized' => true,
+			'speakerLabelsMayResetAcrossChunks' => true,
+			'segments' => [
+				['speaker' => 'A', 'start' => 0.0, 'end' => 7.0, 'text' => 'Do not map me'],
+			],
+		], JSON_THROW_ON_ERROR);
+
+		$speakerTimeline = [
+			'segments' => [
+				['start' => 0.0, 'end' => 7.0, 'displayName' => 'Alice'],
+			],
+		];
+
+		$this->assertSame(
+			'Speaker A: Do not map me',
+			$this->formatter->format($output, $speakerTimeline),
+		);
+	}
 }
