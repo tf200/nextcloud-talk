@@ -1083,6 +1083,8 @@ const actions = {
 				}
 			} else if (error?.response?.status === 403 && error?.response?.data?.ocs?.data?.error === 'ban') {
 				EventBus.emit('forbidden-route', error.response.data.ocs.data)
+			} else if (error?.response?.status === 403 && error?.response?.data?.ocs?.data?.error === 'call-not-started') {
+				EventBus.emit('project-call-not-started', { token })
 			} else {
 				console.error(error)
 				showError(t('spreed', 'Failed to join the conversation.') + '\n' + messagePleaseTryToReload)

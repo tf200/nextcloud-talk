@@ -65,6 +65,7 @@ use OCA\Talk\Service\NoteToSelfService;
 use OCA\Talk\Service\OrganizationIntegrationService;
 use OCA\Talk\Service\ParticipantService;
 use OCA\Talk\Service\PhoneService;
+use OCA\Talk\Service\ProjectConversationPolicy;
 use OCA\Talk\Service\RecordingService;
 use OCA\Talk\Service\RoomFormatter;
 use OCA\Talk\Service\RoomService;
@@ -157,6 +158,7 @@ class RoomController extends AEnvironmentAwareOCSController {
 		protected IURLGenerator $url,
 		protected IL10N $l,
 		protected ThreadService $threadService,
+		protected ProjectConversationPolicy $projectConversationPolicy,
 	) {
 		parent::__construct($appName, $request);
 	}
@@ -1991,6 +1993,13 @@ class RoomController extends AEnvironmentAwareOCSController {
 		}
 
 		$user = $this->userManager->get($this->userId);
+		if ($this->projectConversationPolicy->isProjectGuest($room, $this->userId)
+			&& !$this->projectConversationPolicy->canProjectGuestJoin($room)) {
+			return new DataResponse([
+				'error' => 'call-not-started',
+			], Http::STATUS_FORBIDDEN);
+		}
+
 		try {
 			if ($user instanceof IUser) {
 				$participant = $this->participantService->joinRoom($this->roomService, $room, $user, $password, $result['result']);

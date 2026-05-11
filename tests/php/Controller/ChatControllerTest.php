@@ -26,6 +26,7 @@ use OCA\Talk\Service\AttachmentService;
 use OCA\Talk\Service\AvatarService;
 use OCA\Talk\Service\BotService;
 use OCA\Talk\Service\ParticipantService;
+use OCA\Talk\Service\ProjectConversationPolicy;
 use OCA\Talk\Service\ProxyCacheMessageService;
 use OCA\Talk\Service\ReminderService;
 use OCA\Talk\Service\RoomFormatter;
@@ -96,6 +97,7 @@ class ChatControllerTest extends TestCase {
 	private IAppConfig&MockObject $appConfig;
 	private IDBConnection&MockObject $dbConnection;
 	private LoggerInterface&MockObject $logger;
+	private ProjectConversationPolicy&MockObject $projectConversationPolicy;
 
 	protected Room&MockObject $room;
 
@@ -141,6 +143,7 @@ class ChatControllerTest extends TestCase {
 			$this->appConfig = $this->createMock(IAppConfig::class);
 			$this->dbConnection = $this->createMock(IDBConnection::class);
 			$this->logger = $this->createMock(LoggerInterface::class);
+			$this->projectConversationPolicy = $this->createMock(ProjectConversationPolicy::class);
 
 		$this->room = $this->createMock(Room::class);
 
@@ -193,6 +196,7 @@ class ChatControllerTest extends TestCase {
 				$this->appConfig,
 				$this->dbConnection,
 				$this->logger,
+				$this->projectConversationPolicy,
 			);
 		}
 

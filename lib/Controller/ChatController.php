@@ -44,6 +44,7 @@ use OCA\Talk\Service\AttachmentService;
 use OCA\Talk\Service\AvatarService;
 use OCA\Talk\Service\BotService;
 use OCA\Talk\Service\ParticipantService;
+use OCA\Talk\Service\ProjectConversationPolicy;
 use OCA\Talk\Service\ProxyCacheMessageService;
 use OCA\Talk\Service\ReminderService;
 use OCA\Talk\Service\RoomFormatter;
@@ -137,8 +138,17 @@ class ChatController extends AEnvironmentAwareOCSController {
 			protected IAppConfig $appConfig,
 			protected IDBConnection $dbConnection,
 			protected LoggerInterface $logger,
+			protected ProjectConversationPolicy $projectConversationPolicy,
 		) {
 		parent::__construct($appName, $request);
+	}
+
+	private function forbidProjectGuestChat(): ?DataResponse {
+		if ($this->projectConversationPolicy->isProjectGuest($this->room, $this->userId)) {
+			return new DataResponse(['error' => 'project-guests-call-only'], Http::STATUS_FORBIDDEN);
+		}
+
+		return null;
 	}
 
 	private function getProjectConversationTokenForDeckCard(string $cardId): ?string {
@@ -283,6 +293,10 @@ class ChatController extends AEnvironmentAwareOCSController {
 		'token' => '[a-z0-9]{4,30}',
 	])]
 	public function sendMessage(string $message, string $actorDisplayName = '', string $referenceId = '', int $replyTo = 0, bool $silent = false, string $threadTitle = '', int $threadId = 0): DataResponse {
+		if (($response = $this->forbidProjectGuestChat()) !== null) {
+			return $response;
+		}
+
 		if ($this->room->isFederatedConversation()) {
 			/** @var \OCA\Talk\Federation\Proxy\TalkV1\Controller\ChatController $proxy */
 			$proxy = \OCP\Server::get(\OCA\Talk\Federation\Proxy\TalkV1\Controller\ChatController::class);
@@ -385,6 +399,10 @@ class ChatController extends AEnvironmentAwareOCSController {
 		'token' => '[a-z0-9]{4,30}',
 	])]
 	public function shareObjectToChat(string $objectType, string $objectId, string $metaData = '', string $actorDisplayName = '', string $referenceId = '', int $threadId = 0): DataResponse {
+		if (($response = $this->forbidProjectGuestChat()) !== null) {
+			return $response;
+		}
+
 		[$actorType, $actorId] = $this->getActorInfo($actorDisplayName);
 		if (!$actorId) {
 			return new DataResponse(['error' => 'actor'], Http::STATUS_NOT_FOUND);
@@ -523,6 +541,10 @@ class ChatController extends AEnvironmentAwareOCSController {
 		int $markNotificationsAsRead = 1,
 		int $threadId = 0,
 	): DataResponse {
+		if (($response = $this->forbidProjectGuestChat()) !== null) {
+			return $response;
+		}
+
 		$limit = min(200, max(1, $limit));
 		$timeout = min(30, $timeout);
 
@@ -621,6 +643,10 @@ class ChatController extends AEnvironmentAwareOCSController {
 	public function summarizeChat(
 		int $fromMessageId,
 	): DataResponse {
+		if (($response = $this->forbidProjectGuestChat()) !== null) {
+			return $response;
+		}
+
 		$fromMessageId = max(0, $fromMessageId);
 
 		$supportedTaskTypeIds = $this->taskProcessingManager->getAvailableTaskTypeIds();
@@ -893,6 +919,10 @@ class ChatController extends AEnvironmentAwareOCSController {
 		int $limit = 50,
 		int $threadId = 0,
 	): DataResponse {
+		if (($response = $this->forbidProjectGuestChat()) !== null) {
+			return $response;
+		}
+
 		$limit = min(100, max(0, $limit));
 
 		if ($this->room->isFederatedConversation()) {
@@ -1005,6 +1035,10 @@ class ChatController extends AEnvironmentAwareOCSController {
 		'messageId' => '[0-9]+',
 	])]
 	public function deleteMessage(int $messageId): DataResponse {
+		if (($response = $this->forbidProjectGuestChat()) !== null) {
+			return $response;
+		}
+
 		if ($this->room->isFederatedConversation()) {
 			/** @var \OCA\Talk\Federation\Proxy\TalkV1\Controller\ChatController $proxy */
 			$proxy = \OCP\Server::get(\OCA\Talk\Federation\Proxy\TalkV1\Controller\ChatController::class);
@@ -1110,6 +1144,10 @@ class ChatController extends AEnvironmentAwareOCSController {
 		'messageId' => '[0-9]+',
 	])]
 	public function editMessage(int $messageId, string $message): DataResponse {
+		if (($response = $this->forbidProjectGuestChat()) !== null) {
+			return $response;
+		}
+
 		if ($this->room->isFederatedConversation()) {
 			/** @var \OCA\Talk\Federation\Proxy\TalkV1\Controller\ChatController $proxy */
 			$proxy = \OCP\Server::get(\OCA\Talk\Federation\Proxy\TalkV1\Controller\ChatController::class);
@@ -1229,6 +1267,10 @@ class ChatController extends AEnvironmentAwareOCSController {
 		'messageId' => '[0-9]+',
 	])]
 	public function setReminder(int $messageId, int $timestamp): DataResponse {
+		if (($response = $this->forbidProjectGuestChat()) !== null) {
+			return $response;
+		}
+
 		try {
 			// FIXME fail 400 when reminder is after expiration
 			// And system messages
@@ -1269,6 +1311,10 @@ class ChatController extends AEnvironmentAwareOCSController {
 		'messageId' => '[0-9]+',
 	])]
 	public function getReminder(int $messageId): DataResponse {
+		if (($response = $this->forbidProjectGuestChat()) !== null) {
+			return $response;
+		}
+
 		try {
 			$this->validateMessageExists($messageId);
 		} catch (DoesNotExistException) {
@@ -1308,6 +1354,10 @@ class ChatController extends AEnvironmentAwareOCSController {
 		'messageId' => '[0-9]+',
 	])]
 	public function deleteReminder(int $messageId): DataResponse {
+		if (($response = $this->forbidProjectGuestChat()) !== null) {
+			return $response;
+		}
+
 		try {
 			$this->validateMessageExists($messageId);
 		} catch (DoesNotExistException) {
@@ -1454,6 +1504,10 @@ class ChatController extends AEnvironmentAwareOCSController {
 		'token' => '[a-z0-9]{4,30}',
 	])]
 	public function clearHistory(): DataResponse {
+		if (($response = $this->forbidProjectGuestChat()) !== null) {
+			return $response;
+		}
+
 		$attendee = $this->participant->getAttendee();
 		if (!$this->participant->hasModeratorPermissions(false)) {
 			// Actor is not a moderator
@@ -1506,6 +1560,10 @@ class ChatController extends AEnvironmentAwareOCSController {
 		'token' => '[a-z0-9]{4,30}',
 	])]
 	public function setReadMarker(?int $lastReadMessage = null): DataResponse {
+		if (($response = $this->forbidProjectGuestChat()) !== null) {
+			return $response;
+		}
+
 		$setToMessage = $lastReadMessage ?? $this->room->getLastMessageId();
 		if ($setToMessage === 0) {
 			/**
@@ -1560,6 +1618,10 @@ class ChatController extends AEnvironmentAwareOCSController {
 		'token' => '[a-z0-9]{4,30}',
 	])]
 	public function markUnread(): DataResponse {
+		if (($response = $this->forbidProjectGuestChat()) !== null) {
+			return $response;
+		}
+
 		if ($this->room->isFederatedConversation()) {
 			/** @var \OCA\Talk\Federation\Proxy\TalkV1\Controller\ChatController $proxy */
 			$proxy = \OCP\Server::get(\OCA\Talk\Federation\Proxy\TalkV1\Controller\ChatController::class);
@@ -1626,6 +1688,10 @@ class ChatController extends AEnvironmentAwareOCSController {
 		'token' => '[a-z0-9]{4,30}',
 	])]
 	public function getObjectsSharedInRoomOverview(int $limit = 7): DataResponse {
+		if (($response = $this->forbidProjectGuestChat()) !== null) {
+			return $response;
+		}
+
 		if ($this->room->isFederatedConversation()) {
 			/** @var \OCA\Talk\Federation\Proxy\TalkV1\Controller\ChatController $proxy */
 			$proxy = \OCP\Server::get(\OCA\Talk\Federation\Proxy\TalkV1\Controller\ChatController::class);
@@ -1707,6 +1773,10 @@ class ChatController extends AEnvironmentAwareOCSController {
 		'token' => '[a-z0-9]{4,30}',
 	])]
 	public function getObjectsSharedInRoom(string $objectType, int $lastKnownMessageId = 0, int $limit = 100): DataResponse {
+		if (($response = $this->forbidProjectGuestChat()) !== null) {
+			return $response;
+		}
+
 		if ($this->room->isFederatedConversation()) {
 			/** @var \OCA\Talk\Federation\Proxy\TalkV1\Controller\ChatController $proxy */
 			$proxy = \OCP\Server::get(\OCA\Talk\Federation\Proxy\TalkV1\Controller\ChatController::class);
@@ -1800,6 +1870,10 @@ class ChatController extends AEnvironmentAwareOCSController {
 		'token' => '[a-z0-9]{4,30}',
 	])]
 	public function mentions(string $search, int $limit = 20, bool $includeStatus = false): DataResponse {
+		if (($response = $this->forbidProjectGuestChat()) !== null) {
+			return $response;
+		}
+
 		if ($this->room->isFederatedConversation()) {
 			/** @var \OCA\Talk\Federation\Proxy\TalkV1\Controller\ChatController $proxy */
 			$proxy = \OCP\Server::get(\OCA\Talk\Federation\Proxy\TalkV1\Controller\ChatController::class);

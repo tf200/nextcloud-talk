@@ -53,6 +53,7 @@ class RoomFormatter {
 		protected IL10N $l10n,
 		protected ?string $userId,
 		protected ThreadService $threadService,
+		protected ProjectConversationPolicy $projectConversationPolicy,
 	) {
 	}
 
@@ -156,6 +157,8 @@ class RoomFormatter {
 			'isArchived' => false,
 			'isImportant' => false,
 			'isSensitive' => false,
+			'isProjectConversation' => $this->projectConversationPolicy->isProjectConversation($room),
+			'isProjectGuest' => $this->projectConversationPolicy->isProjectGuest($room, $this->userId),
 		];
 
 		if ($room->isFederatedConversation()) {
