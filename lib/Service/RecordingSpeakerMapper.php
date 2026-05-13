@@ -11,6 +11,8 @@ namespace OCA\Talk\Service;
 class RecordingSpeakerMapper {
 	private const MIN_SPEAKER_DURATION_SECONDS = 5.0;
 	private const MIN_OVERLAP_SECONDS = 5.0;
+	private const MIN_ACTIVITY_SPEAKER_DURATION_SECONDS = 1.0;
+	private const MIN_ACTIVITY_OVERLAP_SECONDS = 0.5;
 	private const MIN_COVERAGE = 0.55;
 	private const MIN_SHARE = 0.70;
 	private const MIN_DOMINANCE = 2.0;
@@ -24,14 +26,18 @@ class RecordingSpeakerMapper {
 		if ($speakerLabelsMayResetAcrossChunks || $speakerTimeline === null || !isset($speakerTimeline['segments']) || !is_array($speakerTimeline['segments'])) {
 			return [];
 		}
+		$useActivitySegments = isset($speakerTimeline['activitySegments']) && is_array($speakerTimeline['activitySegments']) && $speakerTimeline['activitySegments'] !== [];
+		$speakerSegments = $useActivitySegments ? $speakerTimeline['activitySegments'] : $speakerTimeline['segments'];
+		$minSpeakerDuration = $useActivitySegments ? self::MIN_ACTIVITY_SPEAKER_DURATION_SECONDS : self::MIN_SPEAKER_DURATION_SECONDS;
+		$minOverlap = $useActivitySegments ? self::MIN_ACTIVITY_OVERLAP_SECONDS : self::MIN_OVERLAP_SECONDS;
 
 		$speakerDurations = $this->speakerDurations($diarizedSegments);
-		$overlaps = $this->overlaps($diarizedSegments, $speakerTimeline['segments']);
+		$overlaps = $this->overlaps($diarizedSegments, $speakerSegments);
 		$candidates = [];
 
 		foreach ($overlaps as $speaker => $participantOverlaps) {
 			$speakerDuration = $speakerDurations[$speaker] ?? 0.0;
-			if ($speakerDuration < self::MIN_SPEAKER_DURATION_SECONDS) {
+			if ($speakerDuration < $minSpeakerDuration) {
 				continue;
 			}
 
@@ -48,7 +54,7 @@ class RecordingSpeakerMapper {
 			$share = $totalOverlap > 0.0 ? $bestOverlap / $totalOverlap : 0.0;
 			$dominance = $secondOverlap > 0.0 ? $bestOverlap / $secondOverlap : INF;
 
-			if ($bestOverlap < self::MIN_OVERLAP_SECONDS
+			if ($bestOverlap < $minOverlap
 				|| $coverage < self::MIN_COVERAGE
 				|| $share < self::MIN_SHARE
 				|| $dominance < self::MIN_DOMINANCE) {

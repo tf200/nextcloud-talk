@@ -227,8 +227,42 @@ class SignalingController extends OCSController {
 			'turnservers' => $turn,
 			'sipDialinInfo' => $this->talkConfig->isSIPConfigured() ? $this->talkConfig->getDialInInfo() : '',
 		];
+		if ($isRecordingRequest && $room instanceof Room) {
+			$data['participants'] = $this->getRecordingParticipants($room);
+		}
 
 		return new DataResponse($data);
+	}
+
+	/**
+	 * @return list<array{sessionId: string, attendeeId: int, actorType: string, actorId: string, displayName: string}>
+	 */
+	private function getRecordingParticipants(Room $room): array {
+		$participants = $this->participantService->getSessionsAndParticipantsForRoom($room);
+		$results = [];
+
+		foreach ($participants as $participant) {
+			$session = $participant->getSession();
+			if (!$session instanceof Session) {
+				continue;
+			}
+
+			$attendee = $participant->getAttendee();
+			$displayName = $attendee->getDisplayName();
+			if ($displayName === '' && $attendee->getActorType() === Attendee::ACTOR_USERS) {
+				$displayName = $this->userManager->getDisplayName($attendee->getActorId()) ?? '';
+			}
+
+			$results[] = [
+				'sessionId' => $session->getSessionId(),
+				'attendeeId' => $attendee->getId(),
+				'actorType' => $attendee->getActorType(),
+				'actorId' => $attendee->getActorId(),
+				'displayName' => $displayName !== '' ? $displayName : $attendee->getActorId(),
+			];
+		}
+
+		return $results;
 	}
 
 	/**

@@ -45,8 +45,13 @@ if (!window.OCA.Talk) {
 const router = createTalkRouter()
 const tokenStore = useTokenStore(pinia)
 
+const AUDIO_ACTIVITY_INTERVAL = 250
+const AUDIO_ACTIVITY_THRESHOLD = 0.02
+const AUDIO_ACTIVITY_END_GRACE = 0.75
+
 let speakerTimeline = null
 let unsubscribeSpeakerTimeline = null
+let speakerTimelineAudioContext = null
 
 /**
  * @param {object} callParticipantModel participant model
@@ -77,6 +82,33 @@ function findParticipantDisplayName(attendeeId, fallbackDisplayName) {
 }
 
 /**
+ * @param {object} callParticipantModel participant model
+ * @return {object|null} participant snapshot
+ */
+function findRecordingParticipant(callParticipantModel) {
+	const participants = window.signalingSettings?.participants ?? []
+	const nextcloudSessionId = callParticipantModel.attributes.nextcloudSessionId
+	const peerId = callParticipantModel.attributes.peerId
+	return participants.find((participant) => participant.sessionId === nextcloudSessionId)
+		?? participants.find((participant) => participant.sessionId === peerId)
+		?? null
+}
+
+/**
+ * @param {object} callParticipantModel participant model
+ * @return {object} identity metadata
+ */
+function getSpeakerIdentity(callParticipantModel) {
+	const participant = findRecordingParticipant(callParticipantModel)
+	return {
+		attendeeId: participant?.attendeeId,
+		actorType: participant?.actorType,
+		actorId: participant?.actorId,
+		displayName: participant?.displayName ?? callParticipantModel.attributes.name,
+	}
+}
+
+/**
  * Creates a speaker timeline segment and resolves the name as late as possible.
  *
  * @param {object} activeSpeaker active speaker metadata
@@ -95,6 +127,26 @@ function getSpeakerTimelineSegment(activeSpeaker, end) {
 }
 
 /**
+ * @param {object} activeSpeaker active speaker metadata
+ * @param {number} end segment end time
+ * @return {object} speaker activity segment
+ */
+function getSpeakerActivitySegment(activeSpeaker, end) {
+	return {
+		start: activeSpeaker.start,
+		end,
+		attendeeId: activeSpeaker.attendeeId === undefined ? undefined : Number(activeSpeaker.attendeeId),
+		actorType: activeSpeaker.actorType,
+		actorId: activeSpeaker.actorId,
+		peerId: activeSpeaker.peerId,
+		nextcloudSessionId: activeSpeaker.nextcloudSessionId,
+		displayName: findParticipantDisplayName(activeSpeaker.attendeeId, activeSpeaker.displayName),
+		source: activeSpeaker.source,
+		score: activeSpeaker.score,
+	}
+}
+
+/**
  * @param {string} key speaker key
  * @param {number} end segment end time
  */
@@ -106,6 +158,20 @@ function closeSpeakerSegment(key, end) {
 
 	speakerTimeline.segments.push(getSpeakerTimelineSegment(activeSpeaker, end))
 	delete speakerTimeline.active[key]
+}
+
+/**
+ * @param {string} key speaker key
+ * @param {number} end segment end time
+ */
+function closeSpeakerActivitySegment(key, end) {
+	const activeSpeaker = speakerTimeline?.activeAudio[key]
+	if (!activeSpeaker) {
+		return
+	}
+
+	speakerTimeline.activitySegments.push(getSpeakerActivitySegment(activeSpeaker, end))
+	delete speakerTimeline.activeAudio[key]
 }
 
 /**
@@ -137,11 +203,15 @@ function handleParticipantSpeaking(callParticipantModel, speaking) {
 
 	const now = Date.now() / 1000 - speakerTimeline.startedAt
 	if (speaking) {
+		const identity = getSpeakerIdentity(callParticipantModel)
 		speakerTimeline.active[key] = {
 			start: now,
 			peerId: callParticipantModel.attributes.peerId,
 			nextcloudSessionId: callParticipantModel.attributes.nextcloudSessionId,
-			displayName: callParticipantModel.attributes.name,
+			attendeeId: identity.attendeeId,
+			actorType: identity.actorType,
+			actorId: identity.actorId,
+			displayName: identity.displayName,
 		}
 		return
 	}
@@ -152,21 +222,113 @@ function handleParticipantSpeaking(callParticipantModel, speaking) {
 
 /**
  * @param {object} callParticipantModel participant model
+ * @param {MediaStream|null} stream participant media stream
+ */
+function handleParticipantStream(callParticipantModel, stream) {
+	if (!speakerTimeline) {
+		return
+	}
+
+	const key = getSpeakerKey(callParticipantModel)
+	if (!key) {
+		return
+	}
+
+	speakerTimeline.audioAnalyzers[key]?.stop()
+	delete speakerTimeline.audioAnalyzers[key]
+	closeSpeakerActivitySegment(key, Date.now() / 1000 - speakerTimeline.startedAt)
+
+	if (!stream || !stream.getAudioTracks().some((track) => track.enabled)) {
+		return
+	}
+
+	if (!speakerTimelineAudioContext) {
+		const AudioContext = window.AudioContext || window.webkitAudioContext
+		if (!AudioContext) {
+			return
+		}
+		speakerTimelineAudioContext = new AudioContext()
+	}
+
+	const source = speakerTimelineAudioContext.createMediaStreamSource(stream)
+	const analyser = speakerTimelineAudioContext.createAnalyser()
+	analyser.fftSize = 512
+	source.connect(analyser)
+
+	const samples = new Uint8Array(analyser.fftSize)
+	const identity = getSpeakerIdentity(callParticipantModel)
+	let lastActive = null
+
+	const timer = window.setInterval(() => {
+		if (!speakerTimeline) {
+			window.clearInterval(timer)
+			source.disconnect()
+			return
+		}
+
+		analyser.getByteTimeDomainData(samples)
+		let sumSquares = 0
+		for (const sample of samples) {
+			const value = (sample - 128) / 128
+			sumSquares += value * value
+		}
+		const rms = Math.sqrt(sumSquares / samples.length)
+		const now = Date.now() / 1000 - speakerTimeline.startedAt
+
+		if (rms >= AUDIO_ACTIVITY_THRESHOLD) {
+			lastActive = now
+			if (!speakerTimeline.activeAudio[key]) {
+				speakerTimeline.activeAudio[key] = {
+					start: now,
+					peerId: callParticipantModel.attributes.peerId,
+					nextcloudSessionId: callParticipantModel.attributes.nextcloudSessionId,
+					attendeeId: identity.attendeeId,
+					actorType: identity.actorType,
+					actorId: identity.actorId,
+					displayName: identity.displayName,
+					source: 'audio-rms',
+					score: rms,
+				}
+			} else {
+				speakerTimeline.activeAudio[key].score = Math.max(speakerTimeline.activeAudio[key].score, rms)
+			}
+		} else if (lastActive !== null && now - lastActive >= AUDIO_ACTIVITY_END_GRACE) {
+			closeSpeakerActivitySegment(key, lastActive)
+			lastActive = null
+		}
+	}, AUDIO_ACTIVITY_INTERVAL)
+
+	speakerTimeline.audioAnalyzers[key] = {
+		stop() {
+			window.clearInterval(timer)
+			source.disconnect()
+		},
+	}
+}
+
+/**
+ * @param {object} callParticipantModel participant model
  */
 function subscribeParticipantModel(callParticipantModel) {
 	const handleSpeaking = (speaking) => handleParticipantSpeaking(callParticipantModel, speaking)
 	const handleName = () => updateSpeakerName(callParticipantModel)
+	const handleStream = (stream) => handleParticipantStream(callParticipantModel, stream)
 
 	callParticipantModel.on('change:speaking', handleSpeaking)
 	callParticipantModel.on('change:name', handleName)
+	callParticipantModel.on('change:stream', handleStream)
 
 	speakerTimeline.unsubscribe.push(() => {
 		callParticipantModel.off('change:speaking', handleSpeaking)
 		callParticipantModel.off('change:name', handleName)
+		callParticipantModel.off('change:stream', handleStream)
 	})
 
 	if (callParticipantModel.attributes.speaking) {
 		handleParticipantSpeaking(callParticipantModel, true)
+	}
+	if (callParticipantModel.attributes.stream) {
+		handleParticipantStream(callParticipantModel, callParticipantModel.attributes.stream)
 	}
 }
 
@@ -179,10 +341,14 @@ function startSpeakerTimeline() {
 	}
 
 	speakerTimeline = {
-		version: 1,
+		version: 2,
 		startedAt: Date.now() / 1000,
+		participants: window.signalingSettings?.participants ?? [],
 		segments: [],
+		activitySegments: [],
 		active: {},
+		activeAudio: {},
+		audioAnalyzers: {},
 		unsubscribe: [],
 	}
 
@@ -219,6 +385,10 @@ function stopSpeakerTimeline() {
 	Object.values(speakerTimeline.active).forEach((activeSpeaker) => {
 		speakerTimeline.segments.push(getSpeakerTimelineSegment(activeSpeaker, now))
 	})
+	Object.values(speakerTimeline.activeAudio).forEach((activeSpeaker) => {
+		speakerTimeline.activitySegments.push(getSpeakerActivitySegment(activeSpeaker, now))
+	})
+	Object.values(speakerTimeline.audioAnalyzers).forEach((audioAnalyzer) => audioAnalyzer.stop())
 
 	if (unsubscribeSpeakerTimeline) {
 		unsubscribeSpeakerTimeline()
@@ -228,9 +398,15 @@ function stopSpeakerTimeline() {
 	const timeline = {
 		version: speakerTimeline.version,
 		startedAt: speakerTimeline.startedAt,
+		participants: speakerTimeline.participants,
 		segments: speakerTimeline.segments,
+		activitySegments: speakerTimeline.activitySegments,
 	}
 	speakerTimeline = null
+	if (speakerTimelineAudioContext) {
+		speakerTimelineAudioContext.close()
+		speakerTimelineAudioContext = null
+	}
 	return timeline
 }
 

@@ -94,6 +94,12 @@ class RecordingTranscriptFormatter {
 	 * @param array<string, mixed>|null $speakerTimeline
 	 */
 	private function formatDiarizedSegments(array $segments, ?array $speakerTimeline, string $fallback, bool $speakerLabelsMayResetAcrossChunks): string {
+		usort($segments, static function (mixed $a, mixed $b): int {
+			$aStart = is_array($a) && is_numeric($a['start'] ?? null) ? (float)$a['start'] : INF;
+			$bStart = is_array($b) && is_numeric($b['start'] ?? null) ? (float)$b['start'] : INF;
+			return $aStart <=> $bStart;
+		});
+
 		$speakerNameMap = $this->recordingSpeakerMapper->mapSpeakers($segments, $speakerTimeline, $speakerLabelsMayResetAcrossChunks);
 		$blocks = [];
 		foreach ($segments as $segment) {

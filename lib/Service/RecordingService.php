@@ -206,7 +206,7 @@ class RecordingService {
 		}
 
 		$timeline = json_decode($content, true);
-		if (!is_array($timeline) || ($timeline['version'] ?? null) !== 1 || !isset($timeline['segments']) || !is_array($timeline['segments'])) {
+		if (!is_array($timeline) || !in_array(($timeline['version'] ?? null), [1, 2], true) || !isset($timeline['segments']) || !is_array($timeline['segments'])) {
 			$this->logger->warning('Skipping speaker timeline for call recording as JSON schema is invalid');
 			return;
 		}

@@ -164,6 +164,45 @@ class RecordingTranscriptFormatterTest extends TestCase {
 		);
 	}
 
+	public function testFormatsDiarizedSegmentsChronologically(): void {
+		$output = json_encode([
+			'diarized' => true,
+			'segments' => [
+				['speaker' => 'B', 'start' => 3.0, 'end' => 4.0, 'text' => 'second'],
+				['speaker' => 'A', 'start' => 0.0, 'end' => 1.0, 'text' => 'first'],
+			],
+		], JSON_THROW_ON_ERROR);
+
+		$this->assertSame(
+			"Speaker A: first\n\nSpeaker B: second",
+			$this->formatter->format($output, null),
+		);
+	}
+
+	public function testMapsDiarizedSpeakersUsingAudioActivitySegments(): void {
+		$output = json_encode([
+			'diarized' => true,
+			'segments' => [
+				['speaker' => 'A', 'start' => 0.0, 'end' => 1.4, 'text' => 'Short hello'],
+				['speaker' => 'B', 'start' => 2.0, 'end' => 3.4, 'text' => 'Short reply'],
+			],
+		], JSON_THROW_ON_ERROR);
+
+		$speakerTimeline = [
+			'version' => 2,
+			'segments' => [],
+			'activitySegments' => [
+				['start' => 0.1, 'end' => 1.3, 'displayName' => 'Alice', 'source' => 'audio-rms'],
+				['start' => 2.1, 'end' => 3.3, 'displayName' => 'Bob', 'source' => 'audio-rms'],
+			],
+		];
+
+		$this->assertSame(
+			"Alice: Short hello\n\nBob: Short reply",
+			$this->formatter->format($output, $speakerTimeline),
+		);
+	}
+
 	public function testKeepsDiarizedSpeakerLabelWhenTimelineOverlapIsAmbiguous(): void {
 		$output = json_encode([
 			'diarized' => true,
