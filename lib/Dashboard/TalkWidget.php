@@ -43,6 +43,8 @@ use OCP\Util;
 
 class TalkWidget implements IAPIWidget, IIconWidget, IButtonWidget, IOptionWidget, IConditionalWidget, IReloadableWidget {
 
+	protected ?int $mentionsCount = null;
+
 	public function __construct(
 		protected IUserSession $userSession,
 		protected Config $talkConfig,
@@ -72,6 +74,14 @@ class TalkWidget implements IAPIWidget, IIconWidget, IButtonWidget, IOptionWidge
 	 */
 	#[\Override]
 	public function getTitle(): string {
+		$user = $this->userSession->getUser();
+		if ($user instanceof IUser) {
+			$userId = $user->getUID();
+			$count = $this->getMentionsCount($userId);
+			if ($count > 0) {
+				return $this->l10n->t('Talk mentions (%s)', [(string) $count]);
+			}
+		}
 		return $this->l10n->t('Talk mentions');
 	}
 
@@ -341,5 +351,56 @@ class TalkWidget implements IAPIWidget, IIconWidget, IButtonWidget, IOptionWidge
 	#[\Override]
 	public function getReloadInterval(): int {
 		return 30;
+	}
+
+	protected function getMentionsCount(string $userId): int {
+		if ($this->mentionsCount !== null) {
+			return $this->mentionsCount;
+		}
+
+		$event = new BeforeRoomsFetchEvent($userId);
+		$this->dispatcher->dispatchTyped($event);
+
+		$allRooms = $this->manager->getRoomsForUser($userId, [], true);
+
+		$this->mentionsCount = 0;
+		foreach ($allRooms as $room) {
+			if ($room->getObjectType() === BreakoutRoom::PARENT_OBJECT_TYPE) {
+				continue;
+			}
+
+			$participant = $this->participantService->getParticipant($room, $userId);
+			$attendee = $participant->getAttendee();
+
+			if ($room->getLobbyState() !== Webinary::LOBBY_NONE
+				&& !($participant->getPermissions() & Attendee::PERMISSIONS_LOBBY_IGNORE)) {
+				continue;
+			}
+
+			if (!$attendee->isArchived()) {
+				if ($room->getCallFlag() !== Participant::FLAG_DISCONNECTED) {
+					// Call in progress
+					$this->mentionsCount++;
+					continue;
+				}
+			}
+
+			if (($room->isFederatedConversation() && $attendee->getLastMentionMessage())
+				|| (!$room->isFederatedConversation() && $attendee->getLastMentionMessage() > $attendee->getLastReadMessage())) {
+				// Really mentioned
+				$this->mentionsCount++;
+				continue;
+			}
+
+			if (($room->getType() === Room::TYPE_ONE_TO_ONE || $room->getType() === Room::TYPE_ONE_TO_ONE_FORMER)
+				&& $room->getLastMessageId() > $attendee->getLastReadMessage()) {
+				// If there are "unread" messages in one-to-one or former one-to-one
+				if ($this->chatManager->getUnreadCount($room, $attendee->getLastReadMessage()) > 0) {
+					$this->mentionsCount++;
+				}
+			}
+		}
+
+		return $this->mentionsCount;
 	}
 }
